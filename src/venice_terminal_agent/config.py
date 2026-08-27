@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     apify_mcp_transport: Literal["http", "stdio"] = "http"
     apify_mcp_tools: str | None = None
 
+    auto_approve_tools: bool = False
+    save_history: bool = False
     max_rounds: int = Field(default=12, ge=1, le=40)
     max_tool_result_chars: int = Field(default=20_000, ge=1_000)
 

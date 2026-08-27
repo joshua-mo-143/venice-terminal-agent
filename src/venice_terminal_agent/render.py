@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from rich.console import Console
-from rich.markdown import Markdown
 from rich.panel import Panel
 
 console = Console()
@@ -16,16 +15,27 @@ def print_banner(model: str, tool_names: list[str], *, anonymous: bool) -> None:
             f"Model: [cyan]{model}[/cyan]\n"
             f"Apify: {auth}\n"
             f"Tools: {tools}\n\n"
-            "Type a question, or /help for commands.",
+            "Type a question, or /help for commands. Paid Apify tools ask first.",
             border_style="blue",
         )
     )
 
 
-def print_answer(text: str) -> None:
-    console.print()
-    console.print(Markdown(text))
-    console.print()
+def print_stream(text: str) -> None:
+    console.print(text, end="", markup=False, highlight=False)
+
+
+class StreamPrinter:
+    """Prints a leading newline once, then streams tokens."""
+
+    def __init__(self) -> None:
+        self._started = False
+
+    def __call__(self, text: str) -> None:
+        if not self._started:
+            console.print()
+            self._started = True
+        print_stream(text)
 
 
 def print_tool_call(name: str, arguments: str) -> None:

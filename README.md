@@ -44,12 +44,15 @@ uv run venice-agent "Find an Apify Actor that scrapes Hacker News and summarize 
 Useful flags:
 
 ```bash
-uv run venice-agent --model zai-org-glm-5-2
+uv run venice-agent --yes
+uv run venice-agent --save-history
 uv run venice-agent --tools actors,docs,apify/rag-web-browser
 uv run venice-agent --transport stdio
 ```
 
-Venice model IDs rotate. Prefer the default trait lookup unless you are pinning a model on purpose. Confirm the current ID with `GET /models/traits`.
+`--yes` auto-approves paid Apify tools such as Actor runs. Without it, those tools prompt first. Non-interactive runs without a TTY skip them unless you pass `--yes`.
+
+Venice model IDs rotate. The default is `GET /models/traits` → `function_calling_default`. Only pass `--model` when you mean to pin one.
 
 In the REPL:
 
@@ -58,9 +61,11 @@ In the REPL:
 - `/reload` refreshes the tool catalog
 - `/quit` exits
 
+REPL prompts stay in memory. Pass `--save-history` if you want them written to `~/.local/share/venice-terminal-agent/history`.
+
 Without `APIFY_TOKEN`, the agent connects to the hosted server with the anonymous discovery and docs tools only (`search-actors`, `fetch-actor-details`, `search-apify-docs`, `fetch-apify-docs`).
 
-This agent can spend Apify compute on your account. Start without `APIFY_TOKEN` if you only want search and docs.
+This agent can spend Apify compute on your account. Start without `APIFY_TOKEN` if you only want search and docs, and leave `--yes` off until you intend to run Actors.
 
 ## How it works
 

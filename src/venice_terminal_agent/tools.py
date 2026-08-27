@@ -9,6 +9,34 @@ from mcp.types import TextContent
 
 _UNSAFE_NAME = re.compile(r"[^a-zA-Z0-9_-]+")
 
+READ_ONLY_APIFY_TOOLS = frozenset(
+    {
+        "search-actors",
+        "fetch-actor-details",
+        "search-apify-docs",
+        "fetch-apify-docs",
+        "get-actor-output",
+        "get-actor-run",
+        "get-actor-run-list",
+        "get-actor-log",
+        "get-dataset",
+        "get-dataset-items",
+        "get-dataset-schema",
+        "get-dataset-list",
+        "get-key-value-store",
+        "get-key-value-store-keys",
+        "get-key-value-store-record",
+        "get-key-value-store-list",
+    }
+)
+
+
+def requires_confirmation(name: str) -> bool:
+    """True for tools that can spend Apify compute, such as Actor runs."""
+
+    normalized = name.strip().lower().replace("_", "-")
+    return normalized not in READ_ONLY_APIFY_TOOLS
+
 
 class ToolCatalog:
     """Maps Venice-safe function names back to MCP tool names."""

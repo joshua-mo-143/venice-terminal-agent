@@ -1,20 +1,22 @@
 from __future__ import annotations
 
 import asyncio
+import sys
 from pathlib import Path
 from typing import Annotated, Literal
 
 import typer
 from prompt_toolkit import PromptSession
-from prompt_toolkit.history import FileHistory
+from prompt_toolkit.history import FileHistory, InMemoryHistory
 from pydantic import ValidationError
+from rich.prompt import Confirm
 
 from venice_terminal_agent.agent import Agent
 from venice_terminal_agent.apify_mcp import ApifyMcpSession
 from venice_terminal_agent.config import Settings, load_settings
 from venice_terminal_agent.render import (
+    StreamPrinter,
     console,
-    print_answer,
     print_banner,
     print_error,
     print_info,
@@ -29,6 +31,8 @@ Commands:
   /clear    Reset conversation history
   /reload   Refresh the Apify tool catalog
   /quit     Exit
+
+Actor runs and other paid Apify tools ask for confirmation unless you pass --yes.
 """
 
 
@@ -47,6 +51,14 @@ def cli(
     ] = None,
     tools: Annotated[str | None, typer.Option(help="Apify MCP tools query, e.g. actors,docs.")] = None,
     max_rounds: Annotated[int | None, typer.Option(help="Maximum tool-calling rounds per question.")] = None,
+    yes: Annotated[
+        bool,
+        typer.Option("--yes", "-y", help="Auto-approve paid Apify tools such as Actor runs."),
+    ] = False,
+    save_history: Annotated[
+        bool,
+        typer.Option(help="Save REPL prompts to disk. Off by default."),
+    ] = False,
 ) -> None:
     """Terminal agent using Venice AI and the Apify MCP server."""
     try:
@@ -55,6 +67,8 @@ def cli(
             apify_mcp_transport=transport,
             apify_mcp_tools=tools,
             max_rounds=max_rounds,
+            auto_approve_tools=yes or None,
+            save_history=save_history or None,
         )
     except ValidationError as error:
         print_error(_settings_error(error))
@@ -80,19 +94,20 @@ async def _run(settings: Settings, prompt: str | None) -> None:
                 model=model_id,
                 max_rounds=settings.max_rounds,
                 on_tool=print_tool_call,
+                approve_tool=_make_approver(settings.auto_approve_tools),
             )
             print_banner(model_id, apify.catalog.names(), anonymous=apify.anonymous)
             if prompt:
-                print_answer(await agent.ask(prompt))
+                await _ask(agent, prompt)
                 return
-            await _repl(agent)
+            await _repl(agent, save_history=settings.save_history)
     finally:
         await venice.aclose()
 
 
-async def _repl(agent: Agent) -> None:
+async def _repl(agent: Agent, *, save_history: bool) -> None:
     session: PromptSession[str] = PromptSession(
-        history=FileHistory(str(_history_path())),
+        history=FileHistory(str(_history_path())) if save_history else InMemoryHistory(),
     )
     while True:
         try:
@@ -110,11 +125,17 @@ async def _repl(agent: Agent) -> None:
                 return
             continue
         try:
-            print_answer(await agent.ask(text))
+            await _ask(agent, text)
         except KeyboardInterrupt:
+            console.print()
             print_info("Cancelled.")
         except Exception as error:
             print_error(format_http_error(error))
+
+
+async def _ask(agent: Agent, question: str) -> None:
+    await agent.ask(question, on_text=StreamPrinter())
+    console.print()
 
 
 async def _handle_command(agent: Agent, text: str) -> bool:
@@ -138,6 +159,26 @@ async def _handle_command(agent: Agent, text: str) -> bool:
         return False
     print_error(f"Unknown command: {command}. Try /help.")
     return False
+
+
+def _make_approver(auto_approve: bool):
+    def approve(name: str, arguments: str) -> bool:
+        if auto_approve:
+            return True
+        if not sys.stdin.isatty():
+            print_info(f"Skipped {name}: paid Apify tools need a TTY or --yes.")
+            return False
+        preview = arguments if len(arguments) <= 240 else f"{arguments[:240]}…"
+        try:
+            return Confirm.ask(
+                f"Run Apify tool [bold]{name}[/bold]({preview})? This can spend compute",
+                default=False,
+            )
+        except (KeyboardInterrupt, EOFError):
+            console.print()
+            return False
+
+    return approve
 
 
 def _history_path() -> Path:

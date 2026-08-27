@@ -17,17 +17,19 @@ class FakeVenice:
 
 
 class FakeApify:
-    def __init__(self) -> None:
+    def __init__(self, names: list[str] | None = None) -> None:
+        tool_names = names or ["search-actors"]
         self.catalog = ToolCatalog(
             [
                 SimpleNamespace(
-                    name="search-actors",
-                    description="Search Apify Store",
+                    name=name,
+                    description=name,
                     input_schema={
                         "type": "object",
                         "properties": {"query": {"type": "string"}},
                     },
                 )
+                for name in tool_names
             ]
         )
         self.calls: list[tuple[str, dict[str, object]]] = []
@@ -132,3 +134,49 @@ async def test_max_rounds_rolls_back_history() -> None:
         await agent.ask("keep going")
 
     assert [message["role"] for message in agent.messages] == ["system"]
+
+
+@pytest.mark.asyncio
+async def test_read_only_tools_do_not_need_approval() -> None:
+    venice = FakeVenice(
+        [
+            _tool_message("search-actors", '{"query": "x"}'),
+            _text_message("done"),
+        ]
+    )
+    apify = FakeApify()
+    agent = Agent(
+        venice,
+        apify,
+        model="test-model",
+        max_rounds=4,
+        approve_tool=lambda *_args: False,
+    )
+
+    await agent.ask("search")
+
+    assert apify.calls == [("search-actors", {"query": "x"})]
+
+
+@pytest.mark.asyncio
+async def test_paid_tool_can_be_declined() -> None:
+    venice = FakeVenice(
+        [
+            _tool_message("call-actor", '{"actor": "apify/rag-web-browser"}'),
+            _text_message("Okay, I will not run it."),
+        ]
+    )
+    apify = FakeApify(["call-actor"])
+    agent = Agent(
+        venice,
+        apify,
+        model="test-model",
+        max_rounds=4,
+        approve_tool=lambda *_args: False,
+    )
+
+    answer = await agent.ask("scrape it")
+
+    assert answer == "Okay, I will not run it."
+    assert apify.calls == []
+    assert "declined" in agent.messages[3]["content"]

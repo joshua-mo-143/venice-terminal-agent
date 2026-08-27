@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import httpx2
@@ -53,6 +54,7 @@ class VeniceClient:
         model: str,
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]] | None,
+        on_text: Callable[[str], None] | None = None,
     ) -> Any:
         kwargs = chat_request_kwargs(
             model=model,
@@ -60,8 +62,12 @@ class VeniceClient:
             tools=tools,
             temperature=self._settings.venice_temperature,
         )
-        response = await self._chat.chat.completions.create(**kwargs)
-        return response.choices[0].message
+        async with self._chat.chat.completions.stream(**kwargs) as stream:
+            async for event in stream:
+                if on_text is not None and event.type == "content.delta" and event.delta:
+                    on_text(event.delta)
+            completion = await stream.get_final_completion()
+        return completion.choices[0].message
 
 
 def chat_request_kwargs(

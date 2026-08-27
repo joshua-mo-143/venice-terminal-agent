@@ -6,6 +6,7 @@ from venice_terminal_agent.tools import (
     ToolCatalog,
     format_tool_result,
     parse_tool_arguments,
+    requires_confirmation,
     sanitize_tool_name,
     truncate_text,
     unique_name,
@@ -54,3 +55,11 @@ def test_format_structured_and_error_results() -> None:
         is_error=True,
     )
     assert format_tool_result(err, max_chars=100) == '{"error": "boom"}'
+
+
+def test_paid_actor_tools_require_confirmation() -> None:
+    assert requires_confirmation("search-actors") is False
+    assert requires_confirmation("fetch-actor-details") is False
+    assert requires_confirmation("call-actor") is True
+    assert requires_confirmation("apify/rag-web-browser") is True
+    assert requires_confirmation("apify-rag-web-browser") is True
